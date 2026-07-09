@@ -1,254 +1,417 @@
-from flask import Flask, request, redirect, send_file
+import streamlit as st
 import sqlite3
-from datetime import datetime
+import os
+from datetime import date
 from reportlab.pdfgen import canvas
 
-app = Flask(__name__)
 
-# ================= DB =================
+# ================= CONFIG =================
+
+st.set_page_config(
+    page_title="PAYTRACK",
+    page_icon="💳",
+    layout="wide"
+)
+
+
+DB = "paytrack.db"
+PDF_FOLDER = "pdf"
+
+os.makedirs(PDF_FOLDER, exist_ok=True)
+
+
+# ================= DATABASE =================
+
 
 def get_db():
-    conn = sqlite3.connect("db.sqlite")
+
+    conn = sqlite3.connect(DB)
+
     conn.row_factory = sqlite3.Row
+
     return conn
 
-def init_db():
-    conn = get_db()
-    c = conn.cursor()
 
-    c.execute("""
+
+def init_db():
+
+    conn = get_db()
+
+    conn.execute("""
     CREATE TABLE IF NOT EXISTS invoices (
+
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        client TEXT,
-        amount REAL,
+
+        client TEXT NOT NULL,
+
+        amount REAL NOT NULL,
+
         status TEXT DEFAULT 'UNPAID',
+
         created_at TEXT
+
     )
     """)
 
     conn.commit()
+
     conn.close()
+
 
 init_db()
 
+
+
 # ================= PDF =================
 
-def generate_pdf(inv):
-    filename = f"facture_{inv['id']}.pdf"
-    c = canvas.Canvas(filename)
 
-    c.setFont("Helvetica-Bold", 20)
-    c.drawString(200, 800, "PAYTRACK FACTURE")
+def generate_pdf(invoice):
 
-    c.setFont("Helvetica", 12)
-    c.drawString(100, 750, f"Client: {inv['client']}")
-    c.drawString(100, 730, f"Montant: {inv['amount']} €")
-    c.drawString(100, 710, f"Statut: {inv['status']}")
-    c.drawString(100, 690, f"Date: {inv['created_at']}")
+    filename = f"{PDF_FOLDER}/facture_{invoice['id']}.pdf"
 
-    c.save()
+
+    pdf = canvas.Canvas(filename)
+
+
+    pdf.setFont(
+        "Helvetica-Bold",
+        20
+    )
+
+    pdf.drawString(
+        200,
+        800,
+        "PAYTRACK FACTURE"
+    )
+
+
+    pdf.setFont(
+        "Helvetica",
+        12
+    )
+
+
+    pdf.drawString(
+        100,
+        750,
+        f"Client : {invoice['client']}"
+    )
+
+
+    pdf.drawString(
+        100,
+        720,
+        f"Montant : {invoice['amount']} €"
+    )
+
+
+    pdf.drawString(
+        100,
+        690,
+        f"Statut : {invoice['status']}"
+    )
+
+
+    pdf.drawString(
+        100,
+        660,
+        f"Date : {invoice['created_at']}"
+    )
+
+
+    pdf.save()
+
+
     return filename
 
-# ================= HOME =================
 
-@app.route("/")
-def home():
+
+# ================= TITLE =================
+
+
+st.title("💳 PAYTRACK")
+
+st.write(
+    "Gestion simple de factures"
+)
+
+
+
+# ================= MENU =================
+
+
+menu = st.sidebar.selectbox(
+
+    "Menu",
+
+    [
+        "📋 Factures",
+        "➕ Nouvelle facture"
+    ]
+
+)
+
+
+
+# ================= ADD =================
+
+
+if menu == "➕ Nouvelle facture":
+
+
+    st.subheader(
+        "Créer une facture"
+    )
+
+
+    client = st.text_input(
+        "Client"
+    )
+
+
+    amount = st.number_input(
+        "Montant (€)",
+        min_value=0.0,
+        step=0.01
+    )
+
+
+    created = st.date_input(
+        "Date",
+        date.today()
+    )
+
+
+    if st.button(
+        "Créer la facture"
+    ):
+
+
+        if client and amount > 0:
+
+
+            conn = get_db()
+
+
+            conn.execute(
+
+            """
+            INSERT INTO invoices
+            (client,amount,status,created_at)
+
+            VALUES (?,?,?,?)
+
+            """,
+
+            (
+
+            client,
+
+            amount,
+
+            "UNPAID",
+
+            str(created)
+
+            )
+
+            )
+
+
+            conn.commit()
+
+            conn.close()
+
+
+            st.success(
+                "Facture créée !"
+            )
+
+
+            st.rerun()
+
+
+        else:
+
+            st.error(
+                "Veuillez remplir les informations"
+            )
+
+
+
+# ================= LIST =================
+
+
+if menu == "📋 Factures":
+
+
+    st.subheader(
+        "Liste des factures"
+    )
+
 
     conn = get_db()
-    invoices = conn.execute("SELECT * FROM invoices ORDER BY id DESC").fetchall()
+
+
+    invoices = conn.execute(
+
+        """
+        SELECT *
+
+        FROM invoices
+
+        ORDER BY id DESC
+
+        """
+
+    ).fetchall()
+
+
     conn.close()
 
-    html = """
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>PAYTRACK</title>
 
-<style>
-body {
-    margin: 0;
-    font-family: Arial;
-    background: #eef2f7;
-    display: flex;
-    justify-content: center;
-}
 
-.container {
-    width: 95%;
-    max-width: 1100px;
-    margin-top: 40px;
-    text-align: center;
-}
+    if not invoices:
 
-h1 {
-    color: #1e3a8a;
-}
+        st.info(
+            "Aucune facture"
+        )
 
-.add {
-    display: inline-block;
-    background: #16a34a;
-    color: white;
-    padding: 12px 18px;
-    border-radius: 10px;
-    text-decoration: none;
-    margin: 15px 0;
-}
-
-table {
-    width: 100%;
-    background: white;
-    border-collapse: collapse;
-    border-radius: 12px;
-    overflow: hidden;
-}
-
-th {
-    background: #1e3a8a;
-    color: white;
-    padding: 12px;
-}
-
-td {
-    padding: 12px;
-    border-bottom: 1px solid #eee;
-    text-align: center;
-}
-
-a { text-decoration: none; font-weight: bold; }
-
-.pay { color: green; }
-.pdf { color: blue; }
-.del { color: red; }
-.toggle { color: orange; }
-
-</style>
-</head>
-
-<body>
-
-<div class="container">
-
-<h1>💳 PAYTRACK</h1>
-
-<a class="add" href="/add">➕ Nouvelle facture</a>
-
-<table>
-<tr>
-<th>ID</th>
-<th>Client</th>
-<th>Montant</th>
-<th>Statut</th>
-<th>Date</th>
-<th>Actions</th>
-</tr>
-"""
 
     for inv in invoices:
 
-        status = "✔ PAYÉ" if inv["status"] == "PAID" else "❌ NON PAYÉ"
 
-        html += f"""
-<tr>
-<td>{inv["id"]}</td>
-<td>{inv["client"]}</td>
-<td>{inv["amount"]} €</td>
-<td>{status}</td>
-<td>{inv["created_at"]}</td>
-<td>
-    <a class="toggle" href="/toggle/{inv['id']}">🔁</a>
-    <a class="pdf" href="/pdf/{inv['id']}">📄</a>
-    <a class="del" href="/delete/{inv['id']}">🗑</a>
-</td>
-</tr>
-"""
+        col1, col2, col3, col4, col5 = st.columns(
+            [2,2,2,2,1]
+        )
 
-    html += """
-</table>
 
-</div>
-</body>
-</html>
-"""
-    return html
+        col1.write(
+            f"#{inv['id']} - {inv['client']}"
+        )
 
-# ================= ADD (DATE OK) =================
 
-@app.route("/add", methods=["GET", "POST"])
-def add():
+        col2.write(
+            f"{inv['amount']} €"
+        )
 
-    if request.method == "POST":
 
-        conn = get_db()
-        conn.execute("""
-            INSERT INTO invoices (client, amount, status, created_at)
-            VALUES (?, ?, 'UNPAID', ?)
-        """, (
-            request.form["client"],
-            float(request.form["amount"]),
-            request.form["created_at"]
-        ))
+        col3.write(
+            inv["created_at"]
+        )
 
-        conn.commit()
-        conn.close()
 
-        return redirect("/")
+        if inv["status"] == "PAID":
 
-    return """
-    <h2>➕ Nouvelle facture</h2>
+            col4.success(
+                "✔ PAYÉ"
+            )
 
-    <form method="POST">
-        <input name="client" placeholder="Client"><br><br>
-        <input name="amount" placeholder="Montant"><br><br>
-        <input type="date" name="created_at"><br><br>
-        <button>Créer</button>
-    </form>
+        else:
 
-    <a href="/">Retour</a>
-    """
+            col4.error(
+                "❌ NON PAYÉ"
+            )
 
-# ================= TOGGLE (PAYÉ / NON PAYÉ) =================
 
-@app.route("/toggle/<int:id>")
-def toggle(id):
+        if col5.button(
+            "🔁",
+            key=f"toggle{inv['id']}"
+        ):
 
-    conn = get_db()
-    inv = conn.execute("SELECT status FROM invoices WHERE id=?", (id,)).fetchone()
 
-    new_status = "PAID" if inv["status"] == "UNPAID" else "UNPAID"
+            conn=get_db()
 
-    conn.execute("UPDATE invoices SET status=? WHERE id=?", (new_status, id))
-    conn.commit()
-    conn.close()
 
-    return redirect("/")
+            new_status = (
 
-# ================= DELETE =================
+                "PAID"
 
-@app.route("/delete/<int:id>")
-def delete(id):
+                if inv["status"]=="UNPAID"
 
-    conn = get_db()
-    conn.execute("DELETE FROM invoices WHERE id=?", (id,))
-    conn.commit()
-    conn.close()
+                else
 
-    return redirect("/")
+                "UNPAID"
 
-# ================= PDF =================
+            )
 
-@app.route("/pdf/<int:id>")
-def pdf(id):
 
-    conn = get_db()
-    inv = conn.execute("SELECT * FROM invoices WHERE id=?", (id,)).fetchone()
-    conn.close()
+            conn.execute(
 
-    file = generate_pdf(inv)
-    return send_file(file, as_attachment=True)
+                """
+                UPDATE invoices
 
-# ================= RUN =================
+                SET status=?
 
-if __name__ == "__main__":
-    print("PAYTRACK READY 🚀")
-    app.run(debug=True)
+                WHERE id=?
+
+                """,
+
+                (
+                    new_status,
+                    inv["id"]
+                )
+
+            )
+
+
+            conn.commit()
+
+            conn.close()
+
+
+            st.rerun()
+
+
+
+        col6, col7 = st.columns(2)
+
+
+        if col6.button(
+            "📄 PDF",
+            key=f"pdf{inv['id']}"
+        ):
+
+
+            filename = generate_pdf(inv)
+
+
+            with open(filename,"rb") as file:
+
+
+                col6.download_button(
+
+                    "Télécharger",
+
+                    file,
+
+                    file_name=os.path.basename(filename)
+
+                )
+
+
+
+        if col7.button(
+            "🗑 Supprimer",
+            key=f"delete{inv['id']}"
+        ):
+
+
+            conn=get_db()
+
+
+            conn.execute(
+
+                "DELETE FROM invoices WHERE id=?",
+
+                (inv["id"],)
+
+            )
+
+
+            conn.commit()
+
+            conn.close()
+
+
+            st.rerun()
